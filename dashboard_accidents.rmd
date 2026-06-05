@@ -1,0 +1,617 @@
+---
+title: "Analyse des Accidents Routiers - France 2024"
+output: 
+  flexdashboard::flex_dashboard:
+    orientation: columns
+    vertical_layout: fill
+    runtime: shiny
+---
+
+```{r global, include=FALSE}
+library(shiny)
+library(flexdashboard)
+library(DT)
+library(tidyverse)
+library(ggplot2)
+library(plotly)
+library(rAmCharts)
+library(corrplot)
+library(RColorBrewer)
+library(lattice)
+
+source("helpers.R")
+
+# Chargement des données
+data_dir <- "./db/datagouv"
+caract <- read.csv(file.path(data_dir, "caract-2024.csv"), sep = ";")
+usagers <- read.csv(file.path(data_dir, "usagers-2024.csv"), sep = ";")
+vehicules <- read.csv(file.path(data_dir, "vehicules-2024.csv"), sep = ";")
+lieux <- read.csv(file.path(data_dir, "lieux-2024.csv"), sep = ";")
+
+# Préparation des données
+accidents <- caract %>%
+  mutate(
+    mois = as.numeric(mois),
+    jour = as.numeric(jour),
+    lum = as.numeric(lum),
+    col = as.numeric(col),
+    agg = as.numeric(agg),
+    atm = as.numeric(atm),
+    int = as.numeric(int),
+    mois_nom = month.abb[mois],
+    luminosite_label = case_when(
+      lum == 1 ~ "Plein jour",
+      lum == 2 ~ "Crépuscule ou aube",
+      lum == 3 ~ "Nuit sans éclairage",
+      lum == 4 ~ "Nuit public non allumé",
+      lum == 5 ~ "Nuit public allumé",
+      TRUE ~ "Inconnu"
+    ),
+    collision_label = case_when(
+      col == -1 ~ "Non renseigné",
+      col == 1 ~ "Deux véhicules - frontale",
+      col == 2 ~ "Deux véhicules – arrière",
+      col == 3 ~ "Deux véhicules – coté",
+      col == 4 ~ "Trois+ en chaîne",
+      col == 5 ~ "Trois+ multiples",
+      col == 6 ~ "Autre collision",
+      col == 7 ~ "Sans collision",
+      TRUE ~ "Inconnu"
+    ),
+    agglomeration = case_when(
+      agg == 1 ~ "Hors agglomération",
+      agg == 2 ~ "En agglomération",
+      TRUE ~ "Inconnu"
+    ),
+    atmosphere = case_when(
+      atm == 1 ~ "Normal",
+      atm == 2 ~ "Pluie légère",
+      atm == 3 ~ "Pluie forte",
+      atm == 4 ~ "Neige/grêle",
+      atm == 5 ~ "Brouillard/fumée",
+      atm == 6 ~ "Vent fort/tempête",
+      atm == 7 ~ "Temps éblouissant",
+      atm == 8 ~ "Temps couvert",
+      TRUE ~ "Inconnu"
+    ),
+    intersection = case_when(
+      int == 1 ~ "Hors intersection",
+      int == 2 ~ "X",
+      int == 3 ~ "T",
+      int == 4 ~ "Y",
+      int == 5 ~ "4+ branches",
+      int == 6 ~ "Giratoire",
+      int == 7 ~ "Place",
+      int == 8 ~ "Passage à niveau",
+      int == 9 ~ "Autre",
+      TRUE ~ "Inconnu"
+    )
+  )
+
+# Agrégation usagers
+usagers_agg <- usagers %>%
+  group_by(Num_Acc) %>%
+  summarise(
+    grav_max = max(as.numeric(grav), na.rm = TRUE),
+    grav_min = min(as.numeric(grav), na.rm = TRUE),
+    nb_usagers = n(),
+    .groups = "drop"
+  )
+
+accidents <- accidents %>%
+  left_join(usagers_agg, by = "Num_Acc", relationship = "many-to-one")
+
+# Agrégation véhicules
+vehicules_agg <- vehicules %>%
+  group_by(Num_Acc) %>%
+  summarise(nb_vehicules = n(), .groups = "drop")
+
+accidents <- accidents %>%
+  left_join(vehicules_agg, by = "Num_Acc", relationship = "many-to-one")
+
+# Finalisation
+accidents <- accidents %>%
+  mutate(
+    gravite_label = case_when(
+      grav_max == 1 ~ "Indemne",
+      grav_max == 2 ~ "Blessé léger",
+      grav_max == 3 ~ "Hospitalisé",
+      grav_max == 4 ~ "Tué",
+      TRUE ~ "Inconnu"
+    ),
+    grav_color = case_when(
+      grav_max == 1 ~ 1,
+      grav_max == 2 ~ 2,
+      grav_max == 3 ~ 3,
+      grav_max == 4 ~ 4,
+      TRUE ~ 0
+    ),
+    nb_usagers = replace_na(nb_usagers, 0),
+    nb_vehicules = replace_na(nb_vehicules, 0)
+  )
+
+# Données pour visualisations
+df_viz <- accidents %>%
+  select(mois, mois_nom, luminosite_label, collision_label, 
+         agglomeration, atmosphere, intersection, grav_max, 
+         gravite_label, nb_usagers, nb_vehicules)
+
+# Matrice de corrélation (variables numériques)
+df_num <- accidents %>%
+  select(mois, jour, lum, col, agg, atm, int, grav_max, nb_usagers, nb_vehicules) %>%
+  mutate(across(everything(), as.numeric))
+
+cc <- cor(df_num, use = "complete.obs")
+```
+
+# Vue d'ensemble
+
+## Column {data-width="400"}
+
+### Données des Accidents
+
+```{r}
+DT::datatable(
+  df_viz %>% head(100),
+  options = list(pageLength = 10, scrollX = TRUE),
+  caption = "Échantillon des accidents routiers 2024"
+)
+```
+
+## Column {data-width="600"}
+
+### Matrice de Corrélation
+
+```{r}
+corrplot::corrplot(cc, method = "color", type = "upper", 
+                   tl.col = "black", tl.cex = 0.8,
+                   title = "Corrélations entre variables d'accidents",
+                   mar = c(0,0,2,0))
+```
+
+### Distribution de la Gravité
+
+```{r}
+grav_counts <- accidents %>%
+  count(gravite_label) %>%
+  mutate(gravite_label = factor(gravite_label, 
+         levels = c("Indemne", "Blessé léger", "Hospitalisé", "Tué", "Inconnu")))
+
+amBarplot(x = "gravite_label", y = "n", data = grav_counts,
+          xlab = "Niveau de gravité", ylab = "Nombre d'accidents",
+          main = "Distribution des niveaux de gravité")
+```
+
+# Analyse Temporelle
+
+## Column {data-width="500"}
+
+### Accidents par Mois
+
+```{r}
+monthly_stats <- accidents %>%
+  count(mois_nom) %>%
+  mutate(mois_nom = factor(mois_nom, levels = month.abb))
+
+renderPlotly({
+  p <- ggplot(monthly_stats, aes(x = mois_nom, y = n, group = 1)) +
+    geom_line(color = "#2E86AB", size = 1) +
+    geom_point(color = "#A23B72", size = 3) +
+    geom_area(fill = "#A23B72", alpha = 0.2) +
+    labs(title = "Évolution mensuelle des accidents",
+         x = "Mois", y = "Nombre d'accidents") +
+    theme_minimal() +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1))
+  
+  ggplotly(p)
+})
+```
+
+## Column {data-width="500"}
+
+### Heatmap Mois × Luminosité
+
+```{r}
+heatmap_data <- accidents %>%
+  filter(!is.na(mois) & !is.na(luminosite_label)) %>%
+  count(mois_nom, luminosite_label) %>%
+  mutate(mois_nom = factor(mois_nom, levels = month.abb))
+
+renderPlotly({
+  p <- ggplot(heatmap_data, 
+         aes(x = mois_nom, y = luminosite_label, fill = n)) +
+    geom_tile(color = "white", linewidth = 1) +
+    scale_fill_gradient(low = "#FFFFCC", high = "#800026") +
+    labs(title = "Accidents par Mois et Luminosité",
+         x = "Mois", y = "Condition de luminosité", fill = "Nombre") +
+    theme_minimal() +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1))
+  
+  ggplotly(p)
+})
+```
+
+ 
+
+# Analyse par Gravité
+
+## Column {data-width="200"}
+
+### Sélection Variable
+
+```{r}
+radioButtons("var_grav",
+  label = "Choisir la variable d'analyse :",
+  choices = c("Luminosité" = "luminosite_label",
+              "Agglomération" = "agglomeration",
+              "Type de collision" = "collision_label",
+              "Atmosphère" = "atmosphere"),
+  selected = "luminosite_label"
+)
+```
+
+## Column {data-width="400"}
+
+### Boxplot Gravité
+
+```{r}
+renderPlotly({
+  var_name <- input$var_grav
+  var_label <- case_when(
+    var_name == "luminosite_label" ~ "Luminosité",
+    var_name == "agglomeration" ~ "Agglomération",
+    var_name == "collision_label" ~ "Type de collision",
+    var_name == "atmosphere" ~ "Atmosphère"
+  )
+  
+  p <- ggplot(accidents, aes(x = !!as.name(var_name), 
+                              y = grav_max, 
+                              fill = !!as.name(var_name))) +
+    geom_boxplot(alpha = 0.7) +
+    scale_fill_brewer(palette = "Set3") +
+    labs(title = paste("Gravité selon", var_label),
+         x = var_label, y = "Gravité maximale") +
+    theme_minimal() +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1),
+          legend.position = "none")
+  
+  ggplotly(p)
+})
+```
+
+## Column {data-width="400"}
+
+### Distribution par Gravité
+
+```{r}
+renderPlotly({
+  var_name <- input$var_grav
+  
+  p <- ggplot(accidents, aes(x = !!as.name(var_name), 
+                              fill = gravite_label)) +
+    geom_bar(position = "fill") +
+    scale_fill_manual(values = c("#2E86AB", "#A23B72", "#F18F01", "#C73E1D", "gray")) +
+    labs(title = "Proportion des niveaux de gravité",
+         x = "", y = "Proportion", fill = "Gravité") +
+    theme_minimal() +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1))
+  
+  ggplotly(p)
+})
+```
+
+
+# Visualisations 3D
+ 
+### Surface 3D Interactive
+
+```{r}
+wire_data <- expand.grid(mois = 1:12, lum = 1:4)
+
+wire_data$usagers <- sapply(1:nrow(wire_data), function(i) {
+  m <- wire_data$mois[i]
+  l <- wire_data$lum[i]
+  sub <- accidents[accidents$mois == m & accidents$lum == l, ]
+  if(nrow(sub) > 0) mean(sub$nb_usagers, na.rm = TRUE) else 0
+})
+
+renderPlotly({
+  Z_mat <- matrix(wire_data$usagers, nrow = 12, ncol = 4)
+  
+  plot_ly(z = ~Z_mat, type = "surface", 
+          colorscale = "Viridis",
+          contours = list(
+            z = list(show = TRUE, usecolormap = TRUE, 
+                     highlightcolor = "#ff0000", project = list(z = TRUE))
+          )) %>%
+    layout(title = "Surface 3D des usagers par mois et luminosité",
+           scene = list(
+             xaxis = list(title = "Mois", tickvals = 0:11, 
+                          ticktext = month.abb),
+             yaxis = list(title = "Luminosité"),
+             zaxis = list(title = "Usagers moyens")
+           ))
+})
+```
+
+## Column {data-width="400"}
+
+### Nuage 3D avec Gravité
+
+```{r}
+cloud_data_3d <- accidents %>%
+  filter(!is.na(grav_max), !is.na(mois), !is.na(lum)) %>%
+  sample_n(500)
+
+renderPlotly({
+  plot_ly(cloud_data_3d,
+    x = ~mois, y = ~lum, z = ~grav_max,
+    color = ~gravite_label,
+    colors = c("#2E86AB", "#A23B72", "#F18F01", "#C73E1D"),
+    type = "scatter3d", mode = "markers",
+    marker = list(size = 3, opacity = 0.7),
+    text = ~paste("Mois:", mois_nom,
+                  "<br>Gravité:", gravite_label,
+                  "<br>Usagers:", nb_usagers),
+    hoverinfo = "text"
+  ) %>%
+    layout(title = "Distribution 3D de la gravité",
+           scene = list(
+             xaxis = list(title = "Mois"),
+             yaxis = list(title = "Luminosité"),
+             zaxis = list(title = "Gravité")
+           ))
+})
+```
+
+### Wireframe 3D
+
+```{r}
+wireframe(usagers ~ mois + lum,
+  data = wire_data,
+  main = "Wireframe 3D: Surface Usagers",
+  xlab = "Mois",
+  ylab = "Luminosité",
+  zlab = "Usagers Moyens",
+  drape = TRUE,
+  col.regions = colorRampPalette(c("blue", "yellow", "red"))(100),
+  shade = FALSE,
+  screen = list(z = 30, x = -60)
+)
+```
+
+
+
+# Statistiques Descriptives
+
+## Column {data-width="500"}
+
+### Tableau de Synthèse
+
+
+```{r}
+stats_df <- data.frame(
+  Indicateur = c("Total accidents", "Total usagers", "Total véhicules",
+                 "Gravité moyenne", "Usagers/accident", "Véhicules/accident",
+                 "% En agglomération", "% Plein jour", "% Nuit"),
+  Valeur = c(
+    nrow(accidents),
+    sum(accidents$nb_usagers, na.rm = TRUE),
+    sum(accidents$nb_vehicules, na.rm = TRUE),
+    round(mean(accidents$grav_max, na.rm = TRUE), 2),
+    round(mean(accidents$nb_usagers, na.rm = TRUE), 2),
+    round(mean(accidents$nb_vehicules, na.rm = TRUE), 2),
+    paste0(round(mean(accidents$agglomeration == "En agglomération") * 100, 1), "%"),
+    paste0(round(mean(accidents$luminosite_label == "Plein jour") * 100, 1), "%"),
+    paste0(round(mean(accidents$lum %in% 3:5) * 100, 1), "%")
+  )
+)
+
+DT::datatable(stats_df, options = list(dom = 't', pageLength = 15),
+              caption = "Indicateurs clés des accidents 2024")
+```
+
+## Column {data-width="500"}
+
+### Distribution des Types de Collision
+
+```{r}
+collision_stats <- accidents %>%
+  count(collision_label, sort = TRUE) %>%
+  top_n(10, n)
+
+# Correction : utiliser ggplot2 avec plotly au lieu de amBarplot
+renderPlotly({
+  p <- ggplot(collision_stats, aes(x = reorder(collision_label, n), y = n)) +
+    geom_bar(stat = "identity", fill = "#A23B72", alpha = 0.8) +
+    coord_flip() +
+    labs(title = "Top 10 des types de collision",
+         x = "", y = "Nombre d'accidents") +
+    theme_minimal() +
+    theme(axis.text.y = element_text(size = 8))
+  
+  ggplotly(p)
+})
+```
+
+### Répartition Agglomération
+
+```{r}
+agg_stats <- accidents %>%
+  count(agglomeration) %>%
+  mutate(pct = round(n / sum(n) * 100, 1),
+         label = paste(agglomeration, "\n", pct, "%"))
+
+renderPlotly({
+  plot_ly(agg_stats, 
+          labels = ~agglomeration, 
+          values = ~n, 
+          type = 'pie',
+          textposition = 'inside',
+          textinfo = 'label+percent',
+          hoverinfo = 'text',
+          text = ~paste(agglomeration, '<br>', n, 'accidents (', pct, '%)'),
+          marker = list(colors = c("#FF6B6B", "#4ECDC4", "#95E1D3"))) %>%
+    layout(title = "Répartition géographique des accidents",
+           showlegend = TRUE)
+})
+``` 
+
+ 
+# Analyse Multi-dimensionnelle
+
+## Column {data-width="400"}
+
+### Facet Wrap : Collision × Luminosité × Agglomération
+
+```{r}
+renderPlotly({
+  p <- ggplot(accidents %>% filter(!is.na(agglomeration)), 
+         aes(x = luminosite_label, fill = collision_label)) +
+    geom_bar(position = "fill") +
+    facet_wrap(~agglomeration, ncol = 1) +
+    scale_fill_manual(values = c("#FF6B6B", "#4ECDC4", "#95E1D3", 
+                                  "#F18F01", "#C73E1D", "#6A0572", 
+                                  "#B5EAEA", "#A8E6CF")) +
+    labs(title = "Types de collision par luminosité et localisation",
+         x = "Luminosité", y = "Proportion") +
+    theme_minimal() +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1),
+          legend.position = "bottom")
+  
+  ggplotly(p, height = 600)
+})
+```
+
+## Column {data-width="300"}
+
+### Analyse des Densités
+
+```{r}
+renderPlotly({
+  p <- ggplot(accidents %>% filter(nb_usagers > 0, nb_usagers <= 10), 
+         aes(x = nb_usagers, fill = agglomeration)) +
+    geom_density(alpha = 0.5) +
+    scale_fill_manual(values = c("#FF6B6B", "#4ECDC4")) +
+    labs(title = "Distribution du nombre d'usagers",
+         subtitle = "Selon la localisation",
+         x = "Nombre d'usagers", y = "Densité") +
+    theme_minimal() +
+    theme(legend.position = "bottom")
+  
+  ggplotly(p)
+})
+```
+
+### Violin Plot : Gravité × Atmosphère
+
+```{r}
+renderPlotly({
+  p <- ggplot(accidents %>% filter(!is.na(atmosphere)), 
+         aes(x = atmosphere, y = grav_max, fill = atmosphere)) +
+    geom_violin(alpha = 0.7) +
+    scale_fill_brewer(palette = "Set3") +
+    labs(title = "Distribution de la gravité",
+         subtitle = "Selon les conditions atmosphériques",
+         x = "", y = "Gravité maximale") +
+    theme_minimal() +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1),
+          legend.position = "none")
+  
+  ggplotly(p)
+})
+```
+
+## Column {data-width="300"}
+
+### Séries Temporelles par Jour
+
+```{r}
+daily_stats <- accidents %>%
+  count(jour) %>%
+  filter(!is.na(jour)) %>%
+  arrange(jour)
+
+renderPlotly({
+  p <- ggplot(daily_stats, aes(x = jour, y = n)) +
+    geom_line(color = "#2E86AB", size = 1) +
+    geom_smooth(method = "loess", color = "#A23B72", se = TRUE) +
+    labs(title = "Accidents par jour du mois",
+         x = "Jour", y = "Nombre d'accidents") +
+    theme_minimal()
+  
+  ggplotly(p)
+})
+```
+ 
+# Analyse par Profils
+
+## Column {data-width="500"}
+
+### Profil des Accidents Graves
+
+```{r}
+accidents_graves <- accidents %>%
+  mutate(est_grave = grav_max >= 3)
+
+grave_profile <- accidents_graves %>%
+  group_by(est_grave) %>%
+  summarise(
+    across(c(nb_usagers, nb_vehicules), mean, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  pivot_longer(-est_grave, names_to = "Variable", values_to = "Valeur")
+
+renderPlotly({
+  p <- ggplot(accidents_graves %>% sample_n(1000), 
+         aes(x = nb_vehicules, y = nb_usagers, 
+             color = est_grave, size = grav_max)) +
+    geom_point(alpha = 0.6) +
+    scale_color_manual(values = c("TRUE" = "#C73E1D", "FALSE" = "#2E86AB"),
+                       labels = c("Non grave", "Grave")) +
+    labs(title = "Profil des accidents selon la gravité",
+         x = "Nombre de véhicules",
+         y = "Nombre d'usagers",
+         color = "Accident grave",
+         size = "Gravité") +
+    theme_minimal()
+  
+  ggplotly(p)
+})
+```
+
+## Column {data-width="500"}
+
+### Tableau Croisé Luminosité × Gravité
+
+```{r}
+tableau_croise <- accidents %>%
+  filter(!is.na(luminosite_label), !is.na(gravite_label)) %>%
+  count(luminosite_label, gravite_label) %>%
+  pivot_wider(names_from = gravite_label, values_from = n, values_fill = 0) %>%
+  mutate(Total = rowSums(across(where(is.numeric))))
+
+DT::datatable(tableau_croise, 
+              options = list(pageLength = 10, dom = 't'),
+              caption = "Distribution croisée Luminosité × Gravité")
+```
+
+### Pourcentages Ligne
+
+```{r}
+tableau_pct <- accidents %>%
+  filter(!is.na(luminosite_label), !is.na(gravite_label)) %>%
+  count(luminosite_label, gravite_label) %>%
+  group_by(luminosite_label) %>%
+  mutate(Pourcentage = round(n / sum(n) * 100, 1)) %>%
+  select(-n) %>%
+  pivot_wider(names_from = gravite_label, 
+              values_from = Pourcentage, 
+              values_fill = 0)
+
+DT::datatable(tableau_pct, 
+              options = list(pageLength = 10, dom = 't'),
+              caption = "Pourcentages par ligne - Luminosité × Gravité (%)")
+```
+
+ 

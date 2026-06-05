@@ -15,7 +15,7 @@ caract <- read.csv(file.path(data_dir, "caract-2024.csv"), sep = ";")
 lieux <- read.csv(file.path(data_dir, "lieux-2024.csv"), sep = ";")
 usagers <- read.csv(file.path(data_dir, "usagers-2024.csv"), sep = ";")
 vehicules <- read.csv(file.path(data_dir, "vehicules-2024.csv"), sep = ";")
- 
+
 
 accidents <- caract %>%
   mutate(
@@ -81,7 +81,7 @@ usagers_agg <- usagers %>%
     grav_max = max(as.numeric(grav), na.rm = TRUE),
     grav_min = min(as.numeric(grav), na.rm = TRUE),
     nb_usagers = n(),
-    .groups = 'drop'
+    .groups = "drop"
   )
 
 accidents <- accidents %>%
@@ -89,7 +89,7 @@ accidents <- accidents %>%
 
 vehicules_agg <- vehicules %>%
   group_by(Num_Acc) %>%
-  summarise(nb_vehicules = n(), .groups = 'drop')
+  summarise(nb_vehicules = n(), .groups = "drop")
 
 accidents <- accidents %>%
   left_join(vehicules_agg, by = "Num_Acc", relationship = "many-to-one")
@@ -133,34 +133,39 @@ lieux_agg <- lieux_grav %>%
   summarise(
     nb_accidents = n(),
     grav_avg = mean(grav_color, na.rm = TRUE),
-    .groups = 'drop'
+    .groups = "drop"
   )
 
-p1 <- plot_ly(lieux_agg, x = ~lat, y = ~long, z = ~nb_accidents,
-              color = ~grav_avg, type = "scatter3d", mode = "markers",
-              marker = list(size = 5, opacity = 0.8),
-              colorscale = "Viridis",
-              hovertemplate = "Lat: %{x}<br>Long: %{y}<br>Accidents: %{z}")
+p1 <- plot_ly(lieux_agg,
+  x = ~lat, y = ~long, z = ~nb_accidents,
+  color = ~grav_avg, type = "scatter3d", mode = "markers",
+  marker = list(size = 5, opacity = 0.8),
+  colorscale = "Viridis",
+  hovertemplate = "Lat: %{x}<br>Long: %{y}<br>Accidents: %{z}"
+)
 p1
 htmlwidgets::saveWidget(as_plotly_json(p1), file.path(output_dir_3d, "01_3d_geo.html"))
-cat("✓ 3D scatter geo sauvegardé\n")
+cat("3D scatter geo sauvegardé\n")
 
 mois_jour <- accidents %>%
   filter(!is.na(mois), !is.na(jour)) %>%
   group_by(mois, jour) %>%
-  summarise(nb_accidents = n(), .groups = 'drop')
+  summarise(nb_accidents = n(), .groups = "drop")
 
 mois_jour_pivot <- mois_jour %>%
   pivot_wider(names_from = jour, values_from = nb_accidents, values_fill = 0)
 
 mois_matrix <- as.matrix(mois_jour_pivot[, -1])
 
-p2 <- plot_ly(z = ~mois_matrix, type = "surface",
-              colorscale = "Viridis")
+p2 <- plot_ly(
+  z = ~mois_matrix, type = "surface",
+  colorscale = "Viridis"
+)
 p2 <- layout(p2, scene = list(
   xaxis = list(title = "Jour"),
   yaxis = list(title = "Mois"),
-  zaxis = list(title = "Accidents")))
+  zaxis = list(title = "Accidents")
+))
 p2
 htmlwidgets::saveWidget(as_plotly_json(p2), file.path(output_dir_3d, "02_3d_surface_mois_jour.html"))
 
@@ -170,14 +175,15 @@ lum_int_grav <- accidents %>%
   summarise(
     count = n(),
     grav_mean = mean(grav_color, na.rm = TRUE),
-    .groups = 'drop'
+    .groups = "drop"
   )
 
-p3 <- plot_ly(lum_int_grav, x = ~luminosite_label, y = ~intersection, z = ~count,
-              color = ~grav_mean, type = "scatter3d", mode = "markers",
-              marker = list(size = 8, opacity = 0.8),
-              colorscale = "Reds",
-              hovertemplate = "Lum: %{x}<br>Int: %{y}<br>Count: %{z}")
+p3 <- plot_ly(lum_int_grav,
+  x = ~luminosite_label, y = ~intersection, z = ~count,
+  color = ~grav_mean, type = "scatter3d", mode = "markers",
+  marker = list(size = 8, opacity = 0.8),
+  colorscale = "Reds",
+  hovertemplate = "Lum: %{x}<br>Int: %{y}<br>Count: %{z}"
+)
 p3
 htmlwidgets::saveWidget(as_plotly_json(p3), file.path(output_dir_3d, "03_3d_lum_int_grav.html"))
-

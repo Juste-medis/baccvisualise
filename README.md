@@ -32,10 +32,10 @@ projet/
 │   │   ├── usagers-2024.csv   # Usagers
 │   │   └── vehicules-2024.csv # Véhicules
 │   └── presentation.txt       # Description des données
-├── analyse_accidents_v2.R      # ✓ Script d'analyse (PRINCIPAL)
+├── analyse_accidents_v2.R      # Script d'analyse (PRINCIPAL)
 ├── rapport_analyse.Rmd        # Rapport R Markdown
 ├── README.md                  # Ce fichier
-└── resultats_analyse/         # ✓ RÉSULTATS
+└── resultats_analyse/         # RÉSULTATS
     ├── 01_histogramme_luminosite.png
     ├── 02_boxplot_gravite.png
     ├── 03_barplot_collision.png
@@ -102,13 +102,13 @@ projet/
 
 ### Statistiques Globales
 ```
-✓ Nombre d'accidents           : 10
-✓ Nombre d'usagers            : 7
-✓ Nombre de véhicules         : 18
-✓ Gravité moyenne             : 2.33
-✓ Usagers par accident        : 0.7
-✓ % Agglomération             : 80%
-✓ % Accidents de nuit         : 10%
+Nombre d'accidents           : 10
+Nombre d'usagers            : 7
+Nombre de véhicules         : 18
+Gravité moyenne             : 2.33
+Usagers par accident        : 0.7
+% Agglomération             : 80%
+% Accidents de nuit         : 10%
 ```
 
 ---
@@ -144,7 +144,7 @@ source("analyse_accidents_v2.R")
 
 ## 📚 Techniques Appliquées du Cours
 
-### ✓ Base R Graphics
+### Base R Graphics
 - `hist()` - Histogrammes
 - `boxplot()` - Boîtes à moustaches
 - `barplot()` - Diagrammes en barres
@@ -152,7 +152,7 @@ source("analyse_accidents_v2.R")
 - `par()` - Paramètres graphiques
 - Palettes coleurs manuelles
 
-### ✓ ggplot2 (Grammar of Graphics)
+### ggplot2 (Grammar of Graphics)
 ```r
 ggplot(data, aes(x, y, color, fill)) +
   geom_*() +           # Geometries
@@ -182,10 +182,10 @@ ggplot(data, aes(x, y, color, fill)) +
 - `theme_minimal()`, `theme_classic()`
 - `theme()` - Personnalisation avancée
 
-### ✓ Arrangements Multiples
+### Arrangements Multiples
 - `gridExtra::grid.arrange()` - Arrangement 2×2 et autres
 
-### ✓ Palettes de Couleurs
+### Palettes de Couleurs
 - `RColorBrewer::brewer.pal()` - 30+ palettes
 - Palettes utilisées:
   - Set1, Set2 - Qualitatives

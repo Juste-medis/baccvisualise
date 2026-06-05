@@ -4,7 +4,7 @@ rm(list = ls())
 library(tidyverse)
 library(lattice)
 library(rgl)
-source("helpers.R") 
+source("helpers.R")
 
 data_dir <- "./db/datagouv"
 caract <- read.csv(file.path(data_dir, "caract-2024.csv"), sep = ";")
@@ -35,7 +35,7 @@ accidents <- accidents %>%
         nb_usagers = replace_na(nb_usagers, 0),
         gravite = replace_na(grav_max, 1)
     )
- 
+
 # Dossier sortie
 output_dir <- "./resultats_analyse/visualisations_3d"
 if (!dir.exists(output_dir)) dir.create(output_dir)
@@ -82,7 +82,7 @@ persp(mois_range, lum_range, Z_matrix,
 )
 
 save_plot(file.path(output_dir, "14_persp_3d_surface.png"), {
-    persp(mois_range, lum_range, Z_matrix, main = "Surface 3D: Usagers par Mois et Luminosité", xlab = "Mois", ylab = "Condition Lumière", zlab = "Nb Usagers Moyen", theta = 30, phi = 20, col = "steelblue", shade = 0.5, border = "darkblue", ticktype = "detailed" )
+    persp(mois_range, lum_range, Z_matrix, main = "Surface 3D: Usagers par Mois et Luminosité", xlab = "Mois", ylab = "Condition Lumière", zlab = "Nb Usagers Moyen", theta = 30, phi = 20, col = "steelblue", shade = 0.5, border = "darkblue", ticktype = "detailed")
 })
 
 # --- V15: Contour() - Courbes de niveau ---
@@ -115,9 +115,7 @@ legend("topright",
     col = c("red", "blue"), pch = c(16, NA), lty = c(NA, 1), lwd = c(NA, 2)
 )
 
-save_plot(file.path(output_dir, "15_contour_3d_levels.png"), {
-
-})
+save_plot(file.path(output_dir, "15_contour_3d_levels.png"), {})
 
 
 # ============================================================================
@@ -170,29 +168,67 @@ p <- cloud(count ~ mois + lum,
 )
 
 # Print and save
-print(p)
+p
 dev.off()
 cat("✓ V17: Cloud() - Nuage 3D\n")
 
 # ============================================================================
 # 5. CLOUD PLOT COLORÉ - Gravité codée en couleur
 # ============================================================================
+# On crée une variable de groupe pour la gravité
+cloud_data$gravite_grp <- factor(round(cloud_data$avg_gravite, 1))
 
-# --- V18: Cloud() avec variable couleur ---
-png(file.path(output_dir, "18_cloud_3d_color.png"), w = 900, h = 700)
+# On définit une palette de couleurs en fonction du nombre de groupes
+my_colors <- colorRampPalette(c("green", "yellow", "orange", "red"))(length(levels(cloud_data$gravite_grp)))
 
-p2 <- cloud(count ~ mois + lum | factor(round(avg_gravite, 1)),
+p2 <- cloud(count ~ mois + lum,
     data = cloud_data,
-    main = "Nuage 3D: Accidents colorés par Gravité Moyenne",
+    groups = gravite_grp, # Remplace le "|" pour tout mettre dans le même graphique
+    main = "Nuage 3D : Accidents colorés par Gravité Moyenne",
     xlab = "Mois",
-    ylab = "Condition Lumière",
-    zlab = "Nombre Accidents",
-    col = c("red", "orange", "yellow", "green"),
+    ylab = "Lumière",
+    zlab = "Accidents",
     pch = 16,
-    cex = 2,
+    cex = 1.5,
+    col = my_colors,
     perspective = TRUE,
-    screen = list(z = 30, x = -60)
+    screen = list(z = 40, x = -60),
+    auto.key = list(title = "Gravité Moy.", space = "right", cex.title = 1) # Ajout de la légende
 )
+
+print(p2)
+
+# Version interactive
+library(plotly)
+
+p_interactive <- plot_ly(
+    data = cloud_data,
+    x = ~mois,
+    y = ~lum,
+    z = ~count,
+    color = ~avg_gravite,
+    colors = colorRamp(c("green", "yellow", "red")), # Dégradé de couleurs
+    type = "scatter3d",
+    mode = "markers",
+    marker = list(size = 6, opacity = 0.8),
+    hoverinfo = "text",
+    text = ~ paste(
+        "Mois:", mois,
+        "<br>Lumière:", lum,
+        "<br>Accidents:", count,
+        "<br>Gravité Moy.:", round(avg_gravite, 2)
+    )
+) %>%
+    layout(
+        title = "Nuage 3D Interactif : Accidents et Gravité",
+        scene = list(
+            xaxis = list(title = "Mois"),
+            yaxis = list(title = "Condition Lumière"),
+            zaxis = list(title = "Nombre Accidents")
+        )
+    )
+
+p_interactive
 
 print(p2)
 dev.off()
@@ -221,7 +257,7 @@ p19 <- ggplot(accidents, aes(
     ) +
     theme_minimal() +
     theme(panel.grid.major = element_line(color = "gray90"))
-
+p19
 ggsave(file.path(output_dir, "19_pseudo3d_ggplot.png"), p19, w = 10, h = 7, dpi = 100)
 cat("✓ V19: Pseudo-3D ggplot2\n")
 
@@ -310,7 +346,7 @@ cat("✓ V22: Drape 3D colorée\n")
 # OPTIONAL: VISUALISATIONS INTERACTIVES AVEC RGL
 # Décommentez pour utiliser (nécessite rgl)
 # ============================================================================
- 
+
 # --- V23: plot3d() - Nuage 3D interactif ---
 open3d()
 
@@ -320,12 +356,13 @@ lum_vals <- accidents$lum
 usagers_vals <- accidents$nb_usagers
 
 plot3d(mois_vals, lum_vals, usagers_vals,
-       col = "steelblue",
-       size = 5,
-       main = "Nuage 3D Interactif - Accidents",
-       xlab = "Mois",
-       ylab = "Luminosité",
-       zlab = "Usagers")
+    col = "steelblue",
+    size = 5,
+    main = "Nuage 3D Interactif - Accidents",
+    xlab = "Mois",
+    ylab = "Luminosité",
+    zlab = "Usagers"
+)
 
 # Sauvegarder
 rgl.snapshot(file.path(output_dir, "23_plot3d_interactive.png"))
@@ -385,5 +422,4 @@ stats_3d <- data.frame(
 )
 
 write.csv(stats_3d, file.path(output_dir, "stats_3d.csv"), row.names = FALSE)
-cat("✓ Statistiques 3D créées\n")
- 
+cat("Statistiques 3D créées\n")
